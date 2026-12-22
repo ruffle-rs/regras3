@@ -2024,6 +2024,36 @@ fn test_pcre_comment_tc(tc: TestConfig) {
 }
 
 #[test]
+fn test_pcre_quantifier_after_ignored_text() {
+    test_with_configs(|tc| {
+        tc.compilef("^a *$", "x").test_succeeds("aaa");
+        tc.compile("^a(?#note)*$").test_succeeds("aaa");
+        tc.compilef("^(ab) (?#note) {2}$", "x")
+            .match1f("abab")
+            .test_eq("abab,ab");
+        tc.compilef(r"^\ [ ]$", "x").test_succeeds("  ");
+        tc.compile("^a *$").test_succeeds("a  ");
+    });
+
+    test_parse_fails_flags("^ *a", "x");
+    test_parse_fails_flags("a$ ?", "x");
+    test_parse_fails("^(?#note)*a");
+    test_parse_fails("a$(?#note)?");
+    test_parse_fails("(?#note)*a");
+    test_parse_fails("a(?#unterminated");
+}
+
+#[test]
+fn test_pcre_comment_with_lone_surrogate() {
+    let pattern = "a(?#"
+        .chars()
+        .map(u32::from)
+        .chain([0xD800, ')' as u32, 'b' as u32]);
+    let re = Regex::from_unicode(pattern, "").unwrap();
+    assert!(re.find("ab").is_some());
+}
+
+#[test]
 fn test_pcre_extended() {
     test_with_configs(test_pcre_extended_tc);
 }
