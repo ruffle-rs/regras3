@@ -519,10 +519,34 @@ where
         Ok(make_alt(terms))
     }
 
+    // After "(?#", the first ')' ends the comment, even after a backslash.
+    fn consume_comment_body(&mut self) -> Result<(), Error> {
+        loop {
+            match self.next().map(to_char_sat) {
+                Some(')') => return Ok(()),
+                None => return error("Unbalanced parenthesis"),
+                Some(_) => continue,
+            }
+        }
+    }
+
+    fn skip_ignored(&mut self) -> Result<(), Error> {
+        loop {
+            match self.peek().map(to_char_sat) {
+                Some(c) if self.flags.extended && c.is_ascii_whitespace() => {
+                    self.next();
+                }
+                Some('(') if self.try_consume_str("(?#") => self.consume_comment_body()?,
+                _ => return Ok(()),
+            }
+        }
+    }
+
     /// ES6 21.2.2.5 Term.
     fn consume_term(&mut self) -> Result<ir::Node, Error> {
         let mut result: Vec<ir::Node> = Vec::new();
         loop {
+            self.skip_ignored()?;
             let start_group = self.group_count;
             let mut start_offset = result.len();
             let mut quantifier_allowed = true;
@@ -663,17 +687,6 @@ where
                     } else if self.try_consume_str("(?:") {
                         // Non-capturing group.
                         result.push(self.consume_disjunction()?);
-                    } else if self.try_consume_str("(?#") {
-                        // PCRE Comment
-                        loop {
-                            match self.peek().map(to_char_sat) {
-                                None | Some(')') => break,
-                                Some(c) => {
-                                    self.consume(c);
-                                    continue;
-                                }
-                            }
-                        }
                     } else if let Some(group) = self.try_consume_modifier_group()? {
                         result.push(group);
                     } else {
@@ -742,15 +755,14 @@ where
 
                 // Term :: Atom :: PatternCharacter
                 // Term :: ExtendedAtom :: ExtendedPatternCharacter
-                chr => {
+                _ => {
                     self.consume(c);
-                    if !self.flags.extended || !chr.is_ascii_whitespace() {
-                        result.push(self.char_node(c))
-                    }
+                    result.push(self.char_node(c));
                 }
             }
 
-            // We just parsed a term; try parsing a quantifier.
+            // Comments and extended-mode whitespace can separate an atom from its quantifier.
+            self.skip_ignored()?;
             if let Some(quant) = self.try_consume_quantifier()? {
                 if !quantifier_allowed {
                     return error("Quantifier not allowed here");
@@ -2004,10 +2016,7 @@ where
                 },
                 Some('(') => {
                     if self.try_consume_str("?#") {
-                        // PCRE comment. It ends at the first ')', without escapes, and
-                        // nothing inside it is a group, so skip it entirely, as the
-                        // parser does.
-                        while !matches!(self.next().map(to_char_sat), None | Some(')')) {}
+                        self.consume_comment_body()?;
                         continue;
                     }
 
