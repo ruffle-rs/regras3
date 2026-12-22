@@ -576,6 +576,24 @@ where
                                 unicode_icase: self.flags.unicode && self.flags.icase,
                             });
                         }
+                        // PCRE \A: start of input, even in multiline mode.
+                        'A' if !self.flags.unicode => {
+                            self.consume('A');
+                            result.push(ir::Node::Anchor {
+                                anchor_type: ir::AnchorType::StartOfLine,
+                                multiline: false,
+                            });
+                            quantifier_allowed = false;
+                        }
+                        // PCRE \z: end of input, even in multiline mode.
+                        'z' if !self.flags.unicode => {
+                            self.consume('z');
+                            result.push(ir::Node::Anchor {
+                                anchor_type: ir::AnchorType::EndOfLine,
+                                multiline: false,
+                            });
+                            quantifier_allowed = false;
+                        }
                         // Term :: Atom :: \ AtomEscape :: CharacterEscape :: c AsciiLetter
                         // Term :: ExtendedAtom :: \ [lookahead = c]
                         'c' if !self.flags.unicode => {
