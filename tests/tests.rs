@@ -2037,6 +2037,45 @@ fn test_pcre_extended_tc(tc: TestConfig) {
 }
 
 #[test]
+fn test_pcre_input_anchors() {
+    test_with_configs(test_pcre_input_anchors_tc);
+}
+
+fn test_pcre_input_anchors_tc(tc: TestConfig) {
+    for flags in ["", "m"] {
+        let start = tc.compilef(r"\Aab", flags);
+        start.match1f("abc").test_eq("ab");
+        start.test_fails("cab");
+        start.test_fails("\nab");
+        start.test_fails("Aab");
+
+        let end = tc.compilef(r"ab\z", flags);
+        end.match1f("cab").test_eq("ab");
+        end.test_fails("abc");
+        end.test_fails("ab\n");
+        end.test_fails("abz");
+
+        // A search from a later offset doesn't move the start of the input.
+        assert!(start.match_all_from("ab\nab", 3).is_empty());
+
+        let either = tc.compilef(r"\Aa|b\z", flags);
+        assert_eq!(either.match_all_from("ab\nab", 0), [0..1, 4..5]);
+    }
+
+    tc.compile(r"(a|\z)").match1f("b").test_eq(",");
+    tc.compile(r"\\A\\z").match1f(r"\A\z").test_eq(r"\A\z");
+
+    tc.compile(r"(?<=\Aa)b").match1f("ab").test_eq("b");
+    tc.compile(r"(?<=\Aa)b").test_fails("aab");
+
+    test_parse_fails(r"\A*");
+    test_parse_fails(r"a\z?");
+
+    test_parse_fails_flags(r"\A", "u");
+    test_parse_fails_flags(r"\z", "u");
+}
+
+#[test]
 fn test_python_named_groups() {
     test_with_configs(test_python_named_groups_tc);
 }
